@@ -3,11 +3,13 @@
 // (game/index.html and its ES modules, no library and no network request), and the program hands
 // it in. It copies game/ and screenshots/ from beside this file to /output and writes
 // /output/dossier.json, the summary the judge reads, with the vendored make.fun library.
-// The game is a single-frame canvas escape room: one archive room at night, a door with three
-// locks (a season-spine keypad, a symbol dial fed by a UV-lit rug, and a brass key forged from
-// two halves), an inventory of found items, chained clues, stall-gated hints, and synthesized
-// WebAudio sounds. Its source is split by job under game/src/ (state, puzzles, inventory, room,
-// hints, render, input, audio, shots), and test_solve.mjs proves the full solve chain in Node.
+// The game is a single-frame canvas escape room: one moonlit archive room at night, a door with
+// three locks (a season-spine keypad with a crossed-out decoy code, a symbol dial that needs TWO
+// clues combined — the UV rug's ring begun at the spring spine's stamp — and a brass key forged
+// from two halves), an inventory of found items, a clue journal that records every discovery,
+// chained clues, stall-gated hints, a rated escape screen, and synthesized WebAudio sounds. Its
+// source is split by job under game/src/ (state, puzzles, inventory, journal, rating, room, hints,
+// render, input, audio, shots), and test_solve.mjs proves the full solve chain in Node.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
