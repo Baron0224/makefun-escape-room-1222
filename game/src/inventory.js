@@ -4,7 +4,7 @@ export const ITEM_CATALOG = {
   'desk-note': {
     id: 'desk-note',
     name: 'DESK NOTE',
-    blurb: '“Shelve by the seasons, archivist: spring first, then summer, autumn, winter. The spines remember what the door forgets.”',
+    blurb: '“Shelve by the seasons: spring first, then summer, autumn, winter.” Margin verse: “Begin where the year begins.” 1147, crossed out: “The clock lies.”',
   },
   'uv-torch': {
     id: 'uv-torch',

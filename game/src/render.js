@@ -1,17 +1,22 @@
 // render.js — draws the whole game on one 1280x720 canvas: the archive room in a
-// single frame, the three door locks, the inventory bar, and the panels for
-// inspecting, keypad entry, dial turning, and escape. It only reads state.
+// single frame (moonlit window, flickering lamp, deep shadows), the three door
+// locks, the inventory bar, the clue journal, and the panels for inspecting,
+// keypad entry, dial turning, and the rated escape. It only reads state.
 
 import { FURNITURE, DOOR_LOCKS, HOTSPOTS, HUD_HEIGHT, INVENTORY_BAR_Y } from './room.js';
-import { SEASON_BOOKS_ON_SHELF } from './puzzles.js';
+import { SEASON_BOOKS_ON_SHELF, DIAL_SYMBOLS } from './puzzles.js';
 import { describeInventory } from './inventory.js';
+import { describeJournal, DIAL_CLUE_IDS } from './journal.js';
 import { OBJECTIVE_BY_STAGE, formatElapsedClock, openLocksCount } from './state.js';
 import { isHintUnlocked, secondsUntilHintUnlocks } from './hints.js';
 
+export const JOURNAL_BUTTON = { x: 884, y: 10, w: 118, h: 38 };
 export const HINT_BUTTON = { x: 1012, y: 10, w: 118, h: 38 };
 export const RESTART_BUTTON = { x: 1142, y: 10, w: 118, h: 38 };
 export const PANEL_RECT = { x: 400, y: 138, w: 480, h: 424 };
 export const INSPECT_PANEL = { x: 230, y: 166, w: 820, h: 316 };
+export const JOURNAL_PANEL = { x: 190, y: 76, w: 900, h: 540 };
+export const JOURNAL_CLOSE_BUTTON = { x: 580, y: 562, w: 120, h: 44 };
 export const PANEL_CLOSE_BUTTON = { x: 804, y: 150, w: 64, h: 32 };
 export const INSPECT_CLOSE_BUTTON = { x: 580, y: 412, w: 120, h: 44 };
 export const KEYPAD_SUBMIT_BUTTON = { x: 672, y: 496, w: 168, h: 48 };
@@ -29,7 +34,7 @@ export function keypadDigitButtonRect(digit) {
 }
 
 export function dialWheelRect(wheelIndex) {
-  return { x: 452 + wheelIndex * 140, y: 252, w: 116, h: 150 };
+  return { x: 452 + wheelIndex * 140, y: 262, w: 116, h: 150 };
 }
 
 export function inventorySlotRect(slotIndex) {
@@ -150,14 +155,24 @@ export function drawDialSymbol(ctx, symbol, cx, cy, size, color) {
   ctx.restore();
 }
 
-function drawRoomWallsAndFloor(ctx) {
+// The desk lamp's flicker: a mostly-steady warm glow with a nervous tremble
+// and the occasional near-dip, derived from the game clock so screenshots
+// (which freeze the clock) render the same frame every time.
+export function lampFlickerStrength(elapsedMs) {
+  const t = elapsedMs / 1000;
+  let strength = 0.82 + 0.10 * Math.sin(t * 13.7) + 0.05 * Math.sin(t * 29.3 + 1.7);
+  if (Math.sin(t * 0.9 + 0.4) > 0.965) strength *= 0.55; // a brief, uneasy dip
+  return Math.max(0.35, Math.min(1, strength));
+}
+
+function drawRoomWallsAndFloor(ctx, state) {
   const wall = ctx.createLinearGradient(0, HUD_HEIGHT, 0, 540);
-  wall.addColorStop(0, '#22364a');
-  wall.addColorStop(0.7, '#1a2a3a');
-  wall.addColorStop(1, '#14202e');
+  wall.addColorStop(0, '#1b2c40');
+  wall.addColorStop(0.7, '#13202f');
+  wall.addColorStop(1, '#0d1620');
   ctx.fillStyle = wall;
   ctx.fillRect(0, HUD_HEIGHT, 1280, 482);
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
   ctx.lineWidth = 2;
   for (let x = 80; x < 1280; x += 80) {
     ctx.beginPath();
@@ -165,31 +180,90 @@ function drawRoomWallsAndFloor(ctx) {
     ctx.lineTo(x, 540);
     ctx.stroke();
   }
-  ctx.fillStyle = '#0f1a26';
+  ctx.fillStyle = '#0a121c';
   ctx.fillRect(0, 528, 1280, 14);
   const floor = ctx.createLinearGradient(0, 542, 0, INVENTORY_BAR_Y);
-  floor.addColorStop(0, '#3a2a1c');
-  floor.addColorStop(1, '#241a10');
+  floor.addColorStop(0, '#2e2114');
+  floor.addColorStop(1, '#180f07');
   ctx.fillStyle = floor;
   ctx.fillRect(0, 542, 1280, INVENTORY_BAR_Y - 542);
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+  ctx.strokeStyle = 'rgba(0,0,0,0.4)';
   for (let x = -100; x < 1400; x += 90) {
     ctx.beginPath();
     ctx.moveTo(x, INVENTORY_BAR_Y);
     ctx.lineTo(x + 40, 542);
     ctx.stroke();
   }
-  // A pool of lamplight over the desk, and a cold spill under the door.
+
+  // A tall, narrow window between the clock and the door: moonlight is the
+  // room's second light source, cold against the lamp's warmth.
+  const win = { x: 812, y: 96, w: 60, h: 124 };
+  const moonGlow = ctx.createRadialGradient(win.x + 30, win.y + 40, 4, win.x + 30, win.y + 40, 90);
+  moonGlow.addColorStop(0, 'rgba(190,215,255,0.35)');
+  moonGlow.addColorStop(1, 'rgba(190,215,255,0)');
+  ctx.fillStyle = moonGlow;
+  ctx.fillRect(win.x - 70, win.y - 40, 200, 220);
+  fillRounded(ctx, win.x - 5, win.y - 5, win.w + 10, win.h + 10, 4, '#0c1420');
+  ctx.strokeStyle = '#3a4a5a';
+  ctx.lineWidth = 3;
+  roundedRect(ctx, win.x - 5, win.y - 5, win.w + 10, win.h + 10, 4);
+  ctx.stroke();
+  const nightSky = ctx.createLinearGradient(0, win.y, 0, win.y + win.h);
+  nightSky.addColorStop(0, '#0a1830');
+  nightSky.addColorStop(1, '#1d3355');
+  ctx.fillStyle = nightSky;
+  ctx.fillRect(win.x, win.y, win.w, win.h);
+  drawDialSymbol(ctx, 'MOON', win.x + 30, win.y + 34, 14, '#eef3ff');
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
+  [[12, 66], [44, 80], [24, 100], [50, 22]].forEach(([dx, dy]) => {
+    ctx.beginPath();
+    ctx.arc(win.x + dx, win.y + dy, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.strokeStyle = '#3a4a5a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(win.x + win.w / 2, win.y);
+  ctx.lineTo(win.x + win.w / 2, win.y + win.h);
+  ctx.moveTo(win.x, win.y + win.h / 2);
+  ctx.lineTo(win.x + win.w, win.y + win.h / 2);
+  ctx.stroke();
+  // The moonlight shaft falls diagonally across the floor toward the rug.
+  const shaft = ctx.createLinearGradient(win.x, win.y + win.h, 520, 616);
+  shaft.addColorStop(0, 'rgba(170,200,240,0.16)');
+  shaft.addColorStop(1, 'rgba(170,200,240,0.03)');
+  ctx.fillStyle = shaft;
+  ctx.beginPath();
+  ctx.moveTo(win.x + 4, win.y + win.h);
+  ctx.lineTo(win.x + win.w - 4, win.y + win.h);
+  ctx.lineTo(700, INVENTORY_BAR_Y);
+  ctx.lineTo(430, INVENTORY_BAR_Y);
+  ctx.closePath();
+  ctx.fill();
+
+  // A pool of lamplight over the desk, trembling with the flicker.
+  const flicker = lampFlickerStrength(state.elapsedMs);
   const lampGlow = ctx.createRadialGradient(520, 430, 10, 520, 430, 300);
-  lampGlow.addColorStop(0, 'rgba(255,190,90,0.28)');
+  lampGlow.addColorStop(0, `rgba(255,190,90,${0.30 * flicker})`);
   lampGlow.addColorStop(1, 'rgba(255,190,90,0)');
   ctx.fillStyle = lampGlow;
   ctx.fillRect(200, 120, 640, 500);
   const doorSpill = ctx.createLinearGradient(884, 0, 1176, 0);
   doorSpill.addColorStop(0, 'rgba(120,170,220,0)');
-  doorSpill.addColorStop(1, 'rgba(120,170,220,0.13)');
+  doorSpill.addColorStop(1, 'rgba(120,170,220,0.10)');
   ctx.fillStyle = doorSpill;
   ctx.fillRect(884, HUD_HEIGHT, 292, 540);
+}
+
+// Deepened shadows: a vignette that leaves the room's heart readable and
+// lets the corners fall away into the dark.
+function drawUneaseVignette(ctx) {
+  const vignette = ctx.createRadialGradient(620, 350, 300, 620, 350, 780);
+  vignette.addColorStop(0, 'rgba(2,4,10,0)');
+  vignette.addColorStop(0.72, 'rgba(2,4,10,0.18)');
+  vignette.addColorStop(1, 'rgba(2,4,10,0.5)');
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, HUD_HEIGHT, 1280, INVENTORY_BAR_Y - HUD_HEIGHT);
 }
 
 function drawBookshelfWithSeasonVolumes(ctx, state) {
@@ -216,7 +290,8 @@ function drawBookshelfWithSeasonVolumes(ctx, state) {
     ctx.fillStyle = '#4a3018';
     ctx.fillRect(b.x + 8, rowY + 104, b.w - 16, 8);
   });
-  // The four season volumes stand proud on the middle shelf, digits in plain sight.
+  // The four season volumes stand proud on the middle shelf: digit and stamped
+  // symbol in plain sight. The digits feed Lock 1; spring's stamp feeds Lock 2.
   const seasonColors = { WINTER: '#7fa6c9', SPRING: '#8fc97f', AUTUMN: '#d98a4b', SUMMER: '#e3c95c' };
   const midY = shelfRows[1];
   SEASON_BOOKS_ON_SHELF.forEach((book, i) => {
@@ -227,17 +302,19 @@ function drawBookshelfWithSeasonVolumes(ctx, state) {
     roundedRect(ctx, x, midY + 2, 52, 100, 4);
     ctx.stroke();
     ctx.save();
-    ctx.translate(x + 26, midY + 40);
+    ctx.translate(x + 26, midY + 30);
     ctx.rotate(-Math.PI / 2);
     drawText(ctx, book.season, 0, 0, { size: 13, color: '#10181f', align: 'center' });
     ctx.restore();
+    // The stamped symbol under the season name — spring's MOON opens the ring.
+    drawDialSymbol(ctx, book.spineSymbol, x + 26, midY + 60, 9, '#10181f');
     ctx.fillStyle = '#10181f';
     ctx.beginPath();
-    ctx.arc(x + 26, midY + 84, 13, 0, Math.PI * 2);
+    ctx.arc(x + 26, midY + 85, 12, 0, Math.PI * 2);
     ctx.fill();
-    drawText(ctx, book.spineDigit, x + 26, midY + 85, { size: 17, color: '#ffffff', align: 'center' });
+    drawText(ctx, book.spineDigit, x + 26, midY + 86, { size: 16, color: '#ffffff', align: 'center' });
   });
-  drawText(ctx, 'SEASON VOLUMES', b.x + b.w / 2, b.y + b.h - 12, { size: 13, color: BRASS, align: 'center' });
+  drawText(ctx, 'SEASON VOLUMES · DIGITS + STAMPS', b.x + b.w / 2, b.y + b.h - 12, { size: 12, color: BRASS, align: 'center' });
 }
 
 function drawPaintingNightSky(ctx) {
@@ -248,16 +325,44 @@ function drawPaintingNightSky(ctx) {
   sky.addColorStop(1, '#27405e');
   ctx.fillStyle = sky;
   ctx.fillRect(p.x, p.y, p.w, p.h);
-  drawDialSymbol(ctx, 'STAR', p.x + 58, p.y + 36, 17, '#ffe9a3');
-  drawDialSymbol(ctx, 'MOON', p.x + 118, p.y + 42, 17, '#e8eef7');
-  drawDialSymbol(ctx, 'EYE', p.x + 172, p.y + 38, 17, '#cfe3ff');
+  // Three symbols chase each other in a ring: each leads to the next, and
+  // the painting marks no beginning. The rug will show the same ring.
+  const cx = p.x + p.w / 2;
+  const cy = p.y + 62;
+  const ringR = 34;
+  const ringSpots = [
+    { symbol: 'STAR', color: '#ffe9a3', angle: -Math.PI / 2 },
+    { symbol: 'MOON', color: '#e8eef7', angle: Math.PI / 6 },
+    { symbol: 'EYE', color: '#cfe3ff', angle: Math.PI * 5 / 6 },
+  ];
+  ctx.strokeStyle = 'rgba(207,227,255,0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+  ctx.stroke();
+  // Arrowheads on the ring: STAR → MOON → EYE → STAR.
+  ringSpots.forEach((spot) => {
+    const ax = cx + Math.cos(spot.angle + 0.55) * ringR;
+    const ay = cy + Math.sin(spot.angle + 0.55) * ringR;
+    const tangent = spot.angle + 0.55 + Math.PI / 2;
+    ctx.fillStyle = 'rgba(207,227,255,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(ax + Math.cos(tangent) * 7, ay + Math.sin(tangent) * 7);
+    ctx.lineTo(ax + Math.cos(tangent + 2.5) * 5, ay + Math.sin(tangent + 2.5) * 5);
+    ctx.lineTo(ax + Math.cos(tangent - 2.5) * 5, ay + Math.sin(tangent - 2.5) * 5);
+    ctx.closePath();
+    ctx.fill();
+  });
+  ringSpots.forEach((spot) => {
+    drawDialSymbol(ctx, spot.symbol, cx + Math.cos(spot.angle) * ringR, cy + Math.sin(spot.angle) * ringR, 15, spot.color);
+  });
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  [[30, 80], [90, 100], [150, 88], [196, 110], [60, 122]].forEach(([dx, dy]) => {
+  [[30, 120], [90, 128], [160, 122], [196, 110], [60, 30]].forEach(([dx, dy]) => {
     ctx.beginPath();
     ctx.arc(p.x + dx, p.y + dy, 2, 0, Math.PI * 2);
     ctx.fill();
   });
-  drawText(ctx, 'STAR · MOON · EYE', p.x + p.w / 2, p.y + p.h - 14, { size: 12, color: DIM_INK, align: 'center' });
+  drawText(ctx, 'A RING — NO BEGINNING', p.x + p.w / 2, p.y + p.h - 14, { size: 12, color: DIM_INK, align: 'center' });
 }
 
 function drawStoppedWallClock(ctx) {
@@ -299,6 +404,8 @@ function drawStoppedWallClock(ctx) {
 function drawWallCabinet(ctx, state) {
   const c = FURNITURE.wallCabinet;
   const open = state.locks.keypad.open;
+  // The cabinet door swings open over ~half a second once Lock 1 releases it.
+  const slide = state.anim ? state.anim.cabinetSlide : (open ? 1 : 0);
   fillRounded(ctx, c.x, c.y, c.w, c.h, 6, '#33414f');
   ctx.strokeStyle = '#5a7186';
   ctx.lineWidth = 3;
@@ -307,6 +414,8 @@ function drawWallCabinet(ctx, state) {
   if (open) {
     ctx.fillStyle = '#0d141c';
     ctx.fillRect(c.x + 12, c.y + 12, c.w - 24, c.h - 24);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, slide * 1.4));
     if (!state.found.cabinetSearched) {
       // The torch glows violet inside; the key bow glints brass beside it.
       const glow = ctx.createRadialGradient(c.x + 55, c.y + 80, 4, c.x + 55, c.y + 80, 60);
@@ -334,8 +443,13 @@ function drawWallCabinet(ctx, state) {
       drawText(ctx, 'CABINET — EMPTY', c.x + c.w / 2, c.y + 44, { size: 13, color: DIM_INK, align: 'center' });
       drawText(ctx, 'searched ✓', c.x + c.w / 2, c.y + 152, { size: 12, color: GREEN, align: 'center' });
     }
-    // Door swung open to the left.
-    fillRounded(ctx, c.x - 26, c.y + 6, 22, c.h - 12, 4, '#42566b');
+    ctx.restore();
+    // Door swung open to the left, travelling with the slide.
+    fillRounded(ctx, c.x - 4 - 24 * slide, c.y + 6, 22, c.h - 12, 4, '#42566b');
+    ctx.strokeStyle = '#5a7186';
+    ctx.lineWidth = 2;
+    roundedRect(ctx, c.x - 4 - 24 * slide, c.y + 6, 22, c.h - 12, 4);
+    ctx.stroke();
   } else {
     ctx.strokeStyle = '#22303f';
     ctx.lineWidth = 3;
@@ -360,7 +474,27 @@ function drawDeskWithDrawer(ctx, state) {
   ctx.fillStyle = '#3d2812';
   ctx.fillRect(d.x + 10, d.y + 26, 26, d.h - 26);
   ctx.fillRect(d.x + d.w - 36, d.y + 26, 26, d.h - 26);
-  // Lamp with a warm shade.
+  // The red herring, in plain sight: "1147" scratched into the desktop and
+  // crossed out with a harder hand — the note rules it out, the keypad refuses it.
+  ctx.save();
+  ctx.translate(d.x + 216, d.y + 13);
+  ctx.rotate(-0.04);
+  drawText(ctx, '1147', 0, 0, { size: 14, color: '#c9b896', align: 'center' });
+  ctx.strokeStyle = RED;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(-22, 3);
+  ctx.lineTo(22, -3);
+  ctx.stroke();
+  ctx.restore();
+  drawText(ctx, '✗ crossed out', d.x + 216, d.y + 36, { size: 9, color: RED, align: 'center', weight: '600' });
+  // Lamp with a warm shade, its glow trembling with the flicker.
+  const flicker = lampFlickerStrength(state.elapsedMs);
+  const shadeGlow = ctx.createRadialGradient(d.x + 238, d.y - 52, 4, d.x + 238, d.y - 52, 64);
+  shadeGlow.addColorStop(0, `rgba(255,210,120,${0.5 * flicker})`);
+  shadeGlow.addColorStop(1, 'rgba(255,210,120,0)');
+  ctx.fillStyle = shadeGlow;
+  ctx.fillRect(d.x + 170, d.y - 120, 140, 140);
   ctx.strokeStyle = '#2c1d10';
   ctx.lineWidth = 5;
   ctx.beginPath();
@@ -395,9 +529,15 @@ function drawDeskWithDrawer(ctx, state) {
   // Ledger stack.
   fillRounded(ctx, d.x + 140, d.y - 14, 52, 12, 2, '#33523f');
   fillRounded(ctx, d.x + 146, d.y - 26, 44, 12, 2, '#5a3b4d');
-  // Drawer front.
-  const drawer = { x: d.x + 56, y: d.y + 44, w: d.w - 112, h: 74 };
+  // Drawer front: it slides down and out once Lock 2 releases it.
+  const drawerSlide = state.anim ? state.anim.drawerSlide : 0;
+  const drawer = { x: d.x + 56, y: d.y + 44 + drawerSlide * 16, w: d.w - 112, h: 74 };
   const drawerOpen = state.locks.keypad.open && state.locks.dial.open;
+  if (drawerSlide > 0.05) {
+    // The dark gap the drawer slid out of.
+    ctx.fillStyle = '#120a04';
+    ctx.fillRect(d.x + 56, d.y + 44, d.w - 112, 16 * drawerSlide);
+  }
   fillRounded(ctx, drawer.x, drawer.y, drawer.w, drawer.h, 4, drawerOpen ? '#241708' : '#4a3018');
   ctx.strokeStyle = '#6e4a24';
   ctx.lineWidth = 3;
@@ -449,15 +589,42 @@ function drawRugWithHiddenSymbols(ctx, state) {
     ctx.fill();
   }
   if (state.rugRevealedByUv) {
+    const glowStrength = state.anim ? state.anim.uvGlow : 1;
     const glow = ctx.createRadialGradient(r.x + r.w / 2, r.y + r.h / 2, 8, r.x + r.w / 2, r.y + r.h / 2, 230);
-    glow.addColorStop(0, 'rgba(183,140,255,0.4)');
+    glow.addColorStop(0, `rgba(183,140,255,${0.42 * glowStrength})`);
     glow.addColorStop(1, 'rgba(183,140,255,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(r.x, r.y, r.w, r.h);
-    drawDialSymbol(ctx, 'STAR', r.x + 170, r.y + r.h / 2, 20, VIOLET);
-    drawDialSymbol(ctx, 'MOON', r.x + 250, r.y + r.h / 2, 20, VIOLET);
-    drawDialSymbol(ctx, 'EYE', r.x + 330, r.y + r.h / 2, 20, VIOLET);
-    drawText(ctx, 'STAR → MOON → EYE', r.x + 250, r.y + r.h - 9, { size: 12, color: '#e4d4ff', align: 'center' });
+    // The hidden ink forms a ring, exactly as the painting promised:
+    // STAR leads to MOON, MOON to EYE, EYE back to STAR — no beginning.
+    const cx = r.x + 250;
+    const cy = r.y + r.h / 2 - 4;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0.15, glowStrength);
+    ctx.strokeStyle = VIOLET;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 52, 20, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    const ringSpots = [
+      { symbol: 'STAR', angle: -Math.PI / 2 },
+      { symbol: 'MOON', angle: Math.PI / 6 },
+      { symbol: 'EYE', angle: Math.PI * 5 / 6 },
+    ];
+    ringSpots.forEach((spot) => {
+      const sx = cx + Math.cos(spot.angle) * 52;
+      const sy = cy + Math.sin(spot.angle) * 20;
+      drawDialSymbol(ctx, spot.symbol, sx, sy, 13, '#e4d4ff');
+      const ax = cx + Math.cos(spot.angle + 0.7) * 52;
+      const ay = cy + Math.sin(spot.angle + 0.7) * 20;
+      ctx.fillStyle = '#e4d4ff';
+      ctx.beginPath();
+      ctx.arc(ax, ay, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+    drawText(ctx, 'A RING: STAR → MOON → EYE → STAR — WHERE DOES IT BEGIN?', cx, r.y + r.h - 9,
+      { size: 12, color: '#e4d4ff', align: 'center' });
   }
   ctx.restore();
   ctx.strokeStyle = '#2c1414';
@@ -484,12 +651,25 @@ function drawLockPlate(ctx, rect, isOpen, drawFace) {
 function drawDoorWithThreeLocks(ctx, state) {
   const d = FURNITURE.door;
   if (state.escaped) {
-    // The door stands open: morning light floods the frame.
+    // The door stands open: morning light floods the frame and spills
+    // across the floor, brightening as the door swings wide.
+    const spill = state.anim ? state.anim.doorLight : 1;
     const light = ctx.createLinearGradient(d.x, 0, d.x + d.w, 0);
     light.addColorStop(0, '#ffe9a3');
     light.addColorStop(1, '#fff7dd');
     ctx.fillStyle = light;
     ctx.fillRect(d.x, d.y, d.w, d.h);
+    const floorSpill = ctx.createLinearGradient(d.x, 0, d.x - 260, 0);
+    floorSpill.addColorStop(0, `rgba(255,233,163,${0.38 * spill})`);
+    floorSpill.addColorStop(1, 'rgba(255,233,163,0)');
+    ctx.fillStyle = floorSpill;
+    ctx.beginPath();
+    ctx.moveTo(d.x, d.y + d.h);
+    ctx.lineTo(d.x, d.y + 200);
+    ctx.lineTo(d.x - 260, INVENTORY_BAR_Y);
+    ctx.lineTo(d.x - 40, INVENTORY_BAR_Y);
+    ctx.closePath();
+    ctx.fill();
     ctx.fillStyle = '#8a6a3a';
     ctx.beginPath();
     ctx.moveTo(d.x + d.w, d.y);
@@ -541,7 +721,7 @@ function drawDoorWithThreeLocks(ctx, state) {
       ctx.stroke();
       drawDialSymbol(ctx, symbol, cx, cy, 12, state.locks.dial.open ? GREEN : '#ffe9a3');
     });
-    drawText(ctx, state.locks.dial.open ? 'STAR MOON EYE ✓' : '3 SYMBOLS', r.x + r.w - 14, r.y + 88,
+    drawText(ctx, state.locks.dial.open ? 'MOON EYE STAR ✓' : 'RING + SPRING?', r.x + r.w - 14, r.y + 88,
       { size: 11, color: state.locks.dial.open ? GREEN : DIM_INK, align: 'right' });
   });
 
@@ -570,6 +750,11 @@ function drawHoverHighlight(ctx, state) {
   if (!spot) return;
   const r = spot.rect;
   ctx.save();
+  // A warm breath of light over the hotspot, so the eye lands before the click.
+  const pulse = 0.10 + 0.04 * Math.sin(state.elapsedMs / 220);
+  ctx.fillStyle = `rgba(255,233,163,${pulse})`;
+  roundedRect(ctx, r.x - 4, r.y - 4, r.w + 8, r.h + 8, 8);
+  ctx.fill();
   ctx.strokeStyle = '#ffe9a3';
   ctx.lineWidth = 3;
   ctx.setLineDash([8, 5]);
@@ -591,10 +776,21 @@ function drawHudBar(ctx, state) {
   ctx.fillStyle = BRASS;
   ctx.fillRect(0, HUD_HEIGHT - 2, 1280, 2);
   drawText(ctx, 'THE NIGHT ARCHIVIST', 18, 29, { size: 19, color: BRASS });
-  drawText(ctx, OBJECTIVE_BY_STAGE[state.stage], 318, 29, { size: 15, color: INK });
-  drawText(ctx, `LOCKS ${openLocksCount(state)}/3`, 640, 29, { size: 15, color: '#ffe9a3' });
-  drawText(ctx, `⏱ ${formatElapsedClock(state.elapsedMs)}`, 742, 29, { size: 15, color: INK });
-  drawText(ctx, `CLICKS ${state.clicks}`, 848, 29, { size: 15, color: DIM_INK });
+  drawText(ctx, OBJECTIVE_BY_STAGE[state.stage], 262, 29, { size: 15, color: INK });
+  drawText(ctx, `LOCKS ${openLocksCount(state)}/3`, 598, 29, { size: 15, color: '#ffe9a3' });
+  drawText(ctx, `⏱ ${formatElapsedClock(state.elapsedMs)}`, 694, 29, { size: 15, color: INK });
+  drawText(ctx, `MOVES ${state.clicks}`, 788, 29, { size: 15, color: DIM_INK });
+  // The clue journal: always one click (or one J) away, with its count showing.
+  const journalCount = state.journal ? state.journal.length : 0;
+  fillRounded(ctx, JOURNAL_BUTTON.x, JOURNAL_BUTTON.y, JOURNAL_BUTTON.w, JOURNAL_BUTTON.h, 7,
+    journalCount > 0 ? '#2c2140' : '#1d2833');
+  ctx.strokeStyle = journalCount > 0 ? VIOLET : '#3a4a5a';
+  ctx.lineWidth = 2;
+  roundedRect(ctx, JOURNAL_BUTTON.x, JOURNAL_BUTTON.y, JOURNAL_BUTTON.w, JOURNAL_BUTTON.h, 7);
+  ctx.stroke();
+  drawText(ctx, `📓 JOURNAL ${journalCount}`,
+    JOURNAL_BUTTON.x + JOURNAL_BUTTON.w / 2, JOURNAL_BUTTON.y + 20,
+    { size: 13, color: journalCount > 0 ? '#e4d4ff' : '#7d8b96', align: 'center' });
   const hintReady = isHintUnlocked(state);
   fillRounded(ctx, HINT_BUTTON.x, HINT_BUTTON.y, HINT_BUTTON.w, HINT_BUTTON.h, 7, hintReady ? '#6e5322' : '#1d2833');
   ctx.strokeStyle = hintReady ? '#ffe9a3' : '#3a4a5a';
@@ -676,8 +872,10 @@ function drawInventoryBarAndMessage(ctx, state) {
   ctx.fillRect(0, INVENTORY_BAR_Y, 1280, 720 - INVENTORY_BAR_Y);
   ctx.fillStyle = BRASS;
   ctx.fillRect(0, INVENTORY_BAR_Y, 1280, 2);
-  drawText(ctx, 'INVENTORY', 18, INVENTORY_BAR_Y + 46, { size: 15, color: BRASS });
-  drawText(ctx, 'found items', 18, INVENTORY_BAR_Y + 68, { size: 11, color: DIM_INK, weight: '600' });
+  drawText(ctx, 'INVENTORY', 18, INVENTORY_BAR_Y + 40, { size: 15, color: BRASS });
+  drawText(ctx, 'found items', 18, INVENTORY_BAR_Y + 60, { size: 11, color: DIM_INK, weight: '600' });
+  drawText(ctx, `journal: ${state.journal ? state.journal.length : 0} clues (J)`, 18, INVENTORY_BAR_Y + 78,
+    { size: 10, color: VIOLET, weight: '600' });
   const items = describeInventory(state.inventory);
   for (let i = 0; i < 5; i++) {
     const slot = inventorySlotRect(i);
@@ -740,8 +938,12 @@ function drawInspectPanel(ctx, state) {
 
 function drawKeypadPanel(ctx, state) {
   drawPanelShell(ctx, PANEL_RECT, 'LOCK 1 · KEYPAD');
-  drawText(ctx, 'Four digits. The season spines know them.', PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 64,
+  drawText(ctx, 'Four digits. The season spines know them.', PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 60,
     { size: 13, color: DIM_INK, align: 'center', weight: '600' });
+  const knowsDecoy = state.journal && state.journal.includes('decoy-clock-code-ruled-out');
+  drawText(ctx, knowsDecoy ? 'Journal: 1147 is crossed out — trust the spines.' : 'Something in this room warns against a tempting code…',
+    PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 80,
+    { size: 12, color: knowsDecoy ? '#e4d4ff' : DIM_INK, align: 'center', weight: '600' });
   const entered = state.locks.keypad.entered;
   for (let i = 0; i < 4; i++) {
     const x = PANEL_RECT.x + 128 + i * 60;
@@ -762,11 +964,17 @@ function drawKeypadPanel(ctx, state) {
 
 function drawDialPanel(ctx, state) {
   drawPanelShell(ctx, PANEL_RECT, 'LOCK 2 · SYMBOL DIAL', VIOLET);
-  drawText(ctx, 'Three wheels. Click a wheel to turn it.', PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 64,
+  const journal = state.journal ?? [];
+  const hasRing = journal.includes('rug-ring-under-uv');
+  const hasStart = journal.includes('spring-spine-symbol');
+  drawText(ctx, 'Three wheels. Two clues. Click a wheel to turn it.', PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 60,
     { size: 13, color: DIM_INK, align: 'center', weight: '600' });
-  drawText(ctx, state.rugRevealedByUv ? 'The rug glowed: STAR → MOON → EYE' : 'Something in this room knows the order…',
-    PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 88,
-    { size: 14, color: state.rugRevealedByUv ? VIOLET : DIM_INK, align: 'center' });
+  drawText(ctx, hasRing ? 'Clue 1 · Rug ring: STAR → MOON → EYE → STAR (no beginning)' : 'Clue 1 · ??? — hidden ink knows the ring',
+    PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 82,
+    { size: 13, color: hasRing ? VIOLET : DIM_INK, align: 'center' });
+  drawText(ctx, hasStart ? 'Clue 2 · Spring spine stamp: MOON — “begin where the year begins”' : 'Clue 2 · ??? — something names the beginning',
+    PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 104,
+    { size: 13, color: hasStart ? '#ffe9a3' : DIM_INK, align: 'center' });
   state.locks.dial.wheels.forEach((symbol, i) => {
     const wheel = dialWheelRect(i);
     fillRounded(ctx, wheel.x, wheel.y, wheel.w, wheel.h, 10, '#0d141c');
@@ -774,38 +982,114 @@ function drawDialPanel(ctx, state) {
     ctx.lineWidth = 3;
     roundedRect(ctx, wheel.x, wheel.y, wheel.w, wheel.h, 10);
     ctx.stroke();
-    drawDialSymbol(ctx, symbol, wheel.x + wheel.w / 2, wheel.y + 58, 30, '#ffe9a3');
-    drawText(ctx, symbol, wheel.x + wheel.w / 2, wheel.y + 108, { size: 15, color: INK, align: 'center' });
-    drawText(ctx, '▲ click to turn', wheel.x + wheel.w / 2, wheel.y + 130, { size: 11, color: DIM_INK, align: 'center', weight: '600' });
+    const cx = wheel.x + wheel.w / 2;
+    const cy = wheel.y + 62;
+    const spin = state.anim ? state.anim.wheelSpin[i] : 0;
+    const at = DIAL_SYMBOLS.indexOf(symbol);
+    const prev = DIAL_SYMBOLS[(at - 1 + DIAL_SYMBOLS.length) % DIAL_SYMBOLS.length];
+    const next = DIAL_SYMBOLS[(at + 1) % DIAL_SYMBOLS.length];
+    // Neighbouring symbols drift past above and below: the wheel has weight.
+    ctx.save();
+    ctx.globalAlpha = 0.32;
+    drawDialSymbol(ctx, prev, cx, cy - 44 - spin * 26, 13, DIM_INK);
+    drawDialSymbol(ctx, next, cx, cy + 44 - spin * 26, 13, DIM_INK);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(spin * 0.55);
+    drawDialSymbol(ctx, symbol, 0, 0, 27, '#ffe9a3');
+    ctx.restore();
+    drawText(ctx, symbol, cx, wheel.y + 112, { size: 15, color: INK, align: 'center' });
+    drawText(ctx, '▲ click to turn', cx, wheel.y + 132, { size: 11, color: DIM_INK, align: 'center', weight: '600' });
   });
+  // The journal strip: the two dial clues, held side by side where they are used.
+  const strip = { x: PANEL_RECT.x + 24, y: PANEL_RECT.y + 286, w: PANEL_RECT.w - 48, h: 44 };
+  fillRounded(ctx, strip.x, strip.y, strip.w, strip.h, 8, '#131c26');
+  ctx.strokeStyle = hasRing && hasStart ? VIOLET : '#2c3a48';
+  ctx.lineWidth = 2;
+  roundedRect(ctx, strip.x, strip.y, strip.w, strip.h, 8);
+  ctx.stroke();
+  drawText(ctx, '📓 JOURNAL', strip.x + 12, strip.y + 14, { size: 11, color: VIOLET });
+  drawText(ctx, hasRing && hasStart
+    ? 'Ring STAR→MOON→EYE · Start MOON (spring) — walk the ring from there'
+    : 'Both dial clues belong here. Find them, then combine them.',
+    strip.x + strip.w / 2, strip.y + 31,
+    { size: 12, color: hasRing && hasStart ? '#e4d4ff' : DIM_INK, align: 'center', weight: '600' });
   drawButton(ctx, DIAL_TRY_BUTTON, 'TRY THE DIAL', { fill: '#4a2f7a', color: '#e4d4ff', size: 15 });
   drawButton(ctx, PANEL_CLOSE_BUTTON, '✕', { size: 16 });
 }
 
+function drawJournalPanel(ctx, state) {
+  drawPanelShell(ctx, JOURNAL_PANEL, '📓 CLUE JOURNAL', VIOLET);
+  drawText(ctx, 'Every clue, written down as you found it. Lock 2 needs two of them together.',
+    JOURNAL_PANEL.x + JOURNAL_PANEL.w / 2, JOURNAL_PANEL.y + 58,
+    { size: 13, color: DIM_INK, align: 'center', weight: '600' });
+  const entries = describeJournal(state.journal ?? []);
+  if (entries.length === 0) {
+    drawText(ctx, 'No clues yet. The desk is a good place to start.',
+      JOURNAL_PANEL.x + JOURNAL_PANEL.w / 2, JOURNAL_PANEL.y + 140,
+      { size: 16, color: INK, align: 'center' });
+  }
+  entries.forEach((entry, i) => {
+    const y = JOURNAL_PANEL.y + 80 + i * 50;
+    const isDialClue = DIAL_CLUE_IDS.includes(entry.id);
+    fillRounded(ctx, JOURNAL_PANEL.x + 28, y, JOURNAL_PANEL.w - 56, 44, 8, isDialClue ? '#241a38' : '#131c26');
+    ctx.strokeStyle = isDialClue ? VIOLET : '#2c3a48';
+    ctx.lineWidth = isDialClue ? 2 : 1;
+    roundedRect(ctx, JOURNAL_PANEL.x + 28, y, JOURNAL_PANEL.w - 56, 44, 8);
+    ctx.stroke();
+    drawText(ctx, `${i + 1}. ${entry.title}${isDialClue ? '  ·  LOCK 2 CLUE' : ''}`,
+      JOURNAL_PANEL.x + 44, y + 12, { size: 13, color: isDialClue ? '#e4d4ff' : BRASS });
+    const lines = wrapTextLines(ctx, entry.text, JOURNAL_PANEL.w - 92, 11).slice(0, 2);
+    lines.forEach((line, li) => {
+      drawText(ctx, line, JOURNAL_PANEL.x + 44, y + 27 + li * 12, { size: 11, color: INK, weight: '600' });
+    });
+  });
+  drawButton(ctx, JOURNAL_CLOSE_BUTTON, 'CLOSE  (Esc)', { fill: '#4a2f7a', color: '#e4d4ff' });
+}
+
 function drawWinPanel(ctx, state) {
   drawPanelShell(ctx, PANEL_RECT, 'YOU ESCAPED!', GREEN);
-  drawText(ctx, '🌅', PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 104, { size: 44, align: 'center' });
-  const lines = [
-    'Three locks. One archivist. Zero brute force.',
-    'The spines spoke in seasons, the rug glowed',
-    'in symbols, and the key was whole at last.',
+  const rating = state.rating ?? { grade: '—', title: 'The archive keeps its secrets', score: 0 };
+  const cx = PANEL_RECT.x + PANEL_RECT.w / 2;
+  // The grade is the headline: time, hints and wrong attempts all bend it.
+  ctx.save();
+  ctx.strokeStyle = GREEN;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, PANEL_RECT.y + 108, 40, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  drawText(ctx, rating.grade, cx, PANEL_RECT.y + 110, { size: 52, color: GREEN, align: 'center' });
+  drawText(ctx, rating.title, cx, PANEL_RECT.y + 168, { size: 15, color: INK, align: 'center', weight: '600' });
+  drawText(ctx, `SCORE  ${rating.score} / 1000`, cx, PANEL_RECT.y + 194, { size: 15, color: '#ffe9a3', align: 'center' });
+  const stats = [
+    ['⏱ TIME', formatElapsedClock(state.elapsedMs)],
+    ['MOVES', String(state.clicks)],
+    ['💡 HINTS USED', String(state.hintsUsed ?? 0)],
+    ['✗ WRONG ATTEMPTS', String(state.wrongAttempts ?? 0)],
   ];
-  lines.forEach((line, i) => {
-    drawText(ctx, line, PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 156 + i * 26,
-      { size: 16, color: INK, align: 'center', weight: '600' });
+  stats.forEach(([label, value], i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const x = PANEL_RECT.x + 70 + col * 200;
+    const y = PANEL_RECT.y + 232 + row * 44;
+    fillRounded(ctx, x, y - 18, 180, 38, 8, '#131c26');
+    ctx.strokeStyle = '#2c3a48';
+    ctx.lineWidth = 1;
+    roundedRect(ctx, x, y - 18, 180, 38, 8);
+    ctx.stroke();
+    drawText(ctx, label, x + 12, y + 1, { size: 12, color: DIM_INK });
+    drawText(ctx, value, x + 168, y + 1, { size: 16, color: '#ffe9a3', align: 'right' });
   });
-  drawText(ctx, `TIME  ${formatElapsedClock(state.elapsedMs)}`, PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 238,
-    { size: 22, color: '#ffe9a3', align: 'center' });
-  drawText(ctx, `CLICKS  ${state.clicks}`, PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 270,
-    { size: 22, color: '#ffe9a3', align: 'center' });
-  drawText(ctx, 'LOCKS OPENED  3 / 3', PANEL_RECT.x + PANEL_RECT.w / 2, PANEL_RECT.y + 300,
-    { size: 16, color: GREEN, align: 'center' });
-  drawButton(ctx, PLAY_AGAIN_BUTTON, 'PLAY AGAIN', { fill: '#1d5c38', color: '#d9ffe6', size: 16 });
+  drawText(ctx, 'LOCKS OPENED  3 / 3 · the ring, begun at spring', cx, PANEL_RECT.y + 306,
+    { size: 13, color: GREEN, align: 'center' });
+  drawButton(ctx, PLAY_AGAIN_BUTTON, '↺ PLAY AGAIN', { fill: '#1d5c38', color: '#d9ffe6', size: 16 });
 }
 
 export function renderGameFrame(ctx, state) {
   ctx.clearRect(0, 0, 1280, 720);
-  drawRoomWallsAndFloor(ctx);
+  drawRoomWallsAndFloor(ctx, state);
   drawRugWithHiddenSymbols(ctx, state);
   drawBookshelfWithSeasonVolumes(ctx, state);
   drawPaintingNightSky(ctx);
@@ -813,11 +1097,32 @@ export function renderGameFrame(ctx, state) {
   drawWallCabinet(ctx, state);
   drawDeskWithDrawer(ctx, state);
   drawDoorWithThreeLocks(ctx, state);
+  drawUneaseVignette(ctx);
   drawHoverHighlight(ctx, state);
   drawHudBar(ctx, state);
   drawInventoryBarAndMessage(ctx, state);
+  // Panels answer a wrong attempt physically: the whole panel shakes and
+  // flashes red while the refusal message lands.
+  const shakeMs = state.anim ? state.anim.shakeMs : 0;
+  const redFlashMs = state.anim ? state.anim.redFlashMs : 0;
+  ctx.save();
+  if (shakeMs > 0) {
+    const decay = shakeMs / 380;
+    ctx.translate(Math.sin(state.elapsedMs / 18) * 7 * decay, 0);
+  }
   if (state.panel === 'inspect') drawInspectPanel(ctx, state);
   else if (state.panel === 'keypad') drawKeypadPanel(ctx, state);
   else if (state.panel === 'dial') drawDialPanel(ctx, state);
+  else if (state.panel === 'journal') drawJournalPanel(ctx, state);
   else if (state.panel === 'win') drawWinPanel(ctx, state);
+  ctx.restore();
+  if (redFlashMs > 0 && state.panel) {
+    ctx.save();
+    ctx.globalAlpha = (redFlashMs / 420) * 0.22;
+    ctx.fillStyle = RED;
+    const rect = state.panel === 'inspect' ? INSPECT_PANEL : state.panel === 'journal' ? JOURNAL_PANEL : PANEL_RECT;
+    roundedRect(ctx, rect.x, rect.y, rect.w, rect.h, 12);
+    ctx.fill();
+    ctx.restore();
+  }
 }

@@ -9,7 +9,7 @@ export const HINT_BY_STAGE = {
   'enter-keypad': 'Spring, summer, autumn, winter. Read the spine digits in that order.',
   'open-cabinet': 'The keypad released the wall cabinet. Look inside it.',
   'use-torch': 'The torch makes hidden ink glow. The rug’s pattern looks too plain to be only decoration.',
-  'set-dial': 'The rug glows STAR, then MOON, then EYE. The painting shows the same sky.',
+  'set-dial': 'The rug gives a ring — STAR, MOON, EYE, no beginning. The note’s verse gives the beginning: the year begins at spring, and spring’s spine is stamped MOON. Start the ring there.',
   'open-drawer': 'Two locks open freed the desk drawer. Something brass waits in it.',
   'forge-key': 'A bow and a shaft are one key in two pieces. Join them in your inventory.',
   'use-key': 'Three locks, one door. The brass key turns the third.',

@@ -1,9 +1,11 @@
 // input.js — mouse and keyboard: hover highlights with a pointer cursor, clicks that
-// land on hotspots, panels, and inventory slots, and keys for the keypad, dial, and hints.
+// land on hotspots, panels, the clue journal, and inventory slots, and keys for the
+// keypad, dial, journal, and hints.
 
 import { hotspotAtPoint, pointInsideRect } from './room.js';
 import {
-  HINT_BUTTON, RESTART_BUTTON, PANEL_CLOSE_BUTTON, INSPECT_CLOSE_BUTTON,
+  JOURNAL_BUTTON, JOURNAL_CLOSE_BUTTON, HINT_BUTTON, RESTART_BUTTON,
+  PANEL_CLOSE_BUTTON, INSPECT_CLOSE_BUTTON,
   KEYPAD_SUBMIT_BUTTON, KEYPAD_CLEAR_BUTTON, DIAL_TRY_BUTTON, PLAY_AGAIN_BUTTON,
   keypadDigitButtonRect, dialWheelRect, inventorySlotRect,
 } from './render.js';
@@ -12,6 +14,7 @@ import {
   inspectRug, openKeypadPanel, openDialPanel, useBrassKeyOnDoor, pressKeypadDigit,
   clearKeypadEntry, submitKeypadCode, turnDialWheel, submitDialSequence,
   selectInventoryItem, useSelectedItemOnHotspot, closePanel, restartGame, countClick,
+  openJournalPanel, recordHintUsed,
 } from './state.js';
 import { currentHintText, isHintUnlocked, secondsUntilHintUnlocks } from './hints.js';
 
@@ -43,6 +46,7 @@ export function attachGameInput(canvas, state, playSound) {
   function showHintIfUnlocked() {
     countClick(state);
     if (isHintUnlocked(state)) {
+      recordHintUsed(state); // the escape rating counts every hint taken
       state.panel = 'inspect';
       state.inspectTitle = 'A QUIET HINT';
       state.inspectText = currentHintText(state);
@@ -76,12 +80,17 @@ export function attachGameInput(canvas, state, playSound) {
       if (pointInsideRect(x, y, PANEL_CLOSE_BUTTON)) { closePanel(state); playSound('click'); }
       return;
     }
+    if (state.panel === 'journal') {
+      if (pointInsideRect(x, y, JOURNAL_CLOSE_BUTTON)) { closePanel(state); playSound('click'); }
+      return;
+    }
     if (state.panel === 'win') {
       if (pointInsideRect(x, y, PLAY_AGAIN_BUTTON)) { restartGame(state); playSound('click'); }
     }
   }
 
   function handleRoomClick(x, y) {
+    if (pointInsideRect(x, y, JOURNAL_BUTTON)) { act(openJournalPanel(state)); return; }
     if (pointInsideRect(x, y, HINT_BUTTON)) { showHintIfUnlocked(); return; }
     if (pointInsideRect(x, y, RESTART_BUTTON)) { restartGame(state); playSound('click'); return; }
     for (let i = 0; i < state.inventory.length; i++) {
@@ -102,7 +111,8 @@ export function attachGameInput(canvas, state, playSound) {
     const { x, y } = canvasPointFromEvent(canvas, event);
     const spot = state.panel ? null : hotspotAtPoint(x, y);
     state.hoverHotspotId = spot ? spot.id : null;
-    const overButton = pointInsideRect(x, y, HINT_BUTTON) || pointInsideRect(x, y, RESTART_BUTTON);
+    const overButton = pointInsideRect(x, y, JOURNAL_BUTTON)
+      || pointInsideRect(x, y, HINT_BUTTON) || pointInsideRect(x, y, RESTART_BUTTON);
     canvas.style.cursor = spot || overButton || state.panel ? 'pointer' : 'default';
   });
 
@@ -127,6 +137,11 @@ export function attachGameInput(canvas, state, playSound) {
       if (event.key === 'Enter') { act(submitDialSequence(state)); return; }
     }
     if ((event.key === 'h' || event.key === 'H') && !state.panel) showHintIfUnlocked();
+    if (event.key === 'j' || event.key === 'J') {
+      if (state.panel === 'journal') closePanel(state);
+      else if (!state.panel) act(openJournalPanel(state));
+      return;
+    }
     if ((event.key === 'r' || event.key === 'R') && state.panel === 'win') restartGame(state);
   });
 }

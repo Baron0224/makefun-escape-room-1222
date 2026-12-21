@@ -25,7 +25,7 @@ export const DOOR_LOCKS = {
 
 export const HOTSPOTS = [
   { id: 'bookshelf', label: 'Bookshelf — four season volumes', rect: FURNITURE.bookshelf },
-  { id: 'painting', label: 'Painting — a night sky', rect: FURNITURE.painting },
+  { id: 'painting', label: 'Painting — a ring of three', rect: FURNITURE.painting },
   { id: 'clock', label: 'Wall clock — stopped', rect: FURNITURE.wallClock },
   { id: 'cabinet', label: 'Wall cabinet', rect: FURNITURE.wallCabinet },
   { id: 'desk', label: 'Desk', rect: FURNITURE.desk },
